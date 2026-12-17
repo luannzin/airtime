@@ -1,0 +1,10 @@
+[project]
+name = "airtime"
+version = "0.1.0"
+description = "An MCP server that lets Claude publish and edit videos on your own YouTube channel"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp>=2.3",
+    "google-api-python-client>=2.200",
+    "google-auth-oauthlib>=1.2",
+]
