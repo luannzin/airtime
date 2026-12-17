@@ -54,8 +54,9 @@ Each one ends with **Publish**.
 
 ## Set it up
 
-You need [uv](https://docs.astral.sh/uv/) and the Google account that owns the channel. It takes
-four parts: a Google Cloud project, its consent screen, an OAuth client, and one sign-in.
+You need [uv](https://docs.astral.sh/uv/) and the Google account that owns the channel. Google only
+lets an app act on a channel through an OAuth client, and an OAuth client lives in a Google Cloud
+project, so the first three parts make yours. They're done once. After that it's one sign-in.
 
 ### 1. A Google Cloud project with the YouTube API
 
@@ -89,29 +90,21 @@ four parts: a Google Cloud project, its consent screen, an OAuth client, and one
 
 Google deletes an OAuth client that goes 6 months without being used.
 
-### 4. Sign in and add it to Claude Code
+### 4. Add it to Claude Code and sign in
 
 ```bash
 git clone https://github.com/luannzin/airtime
 cd airtime
-uv run server.py auth
-```
-
-The browser opens on Google's sign-in. Pick the account that owns the channel (and the channel, if
-it's a Brand Account), click **Continue** on "Google hasn't verified this app", since the app is
-yours, and allow access. The terminal says `Signed in.` and the token is in `~/.airtime/token.json`.
-
-Then, from the same folder:
-
-```bash
 claude mcp add --scope user airtime -- uv run --directory "$(pwd)" server.py
 ```
 
-Ask Claude to list your videos to check it works.
+Ask Claude to list your videos. The first time, the browser opens on Google's sign-in. Pick the
+account that owns the channel (and the channel, if it's a Brand Account), click **Continue** on
+"Google hasn't verified this app", since the app is yours, and allow access. Claude gets the list,
+and the token stays in `~/.airtime/token.json` for every call after.
 
-While the app stays in **Testing**, Google ends the sign-in 7 days after you give it, and Claude
-will say so. Run `uv run server.py auth` again then. To stop that, click **Publish app** in
-**Audience** and sign in once more.
+While the app stays in **Testing**, Google ends the sign-in 7 days after you give it, so the
+browser opens again then. To stop that, click **Publish app** in **Audience**.
 
 ## Quota
 
@@ -127,7 +120,8 @@ to private, so an audit isn't needed to publish.
 
 It's one file, `server.py`, on the official [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk)
 and Google's [API client](https://github.com/googleapis/google-api-python-client). Each tool call
-reads the token, refreshes it when it has expired, and builds its own client.
+reads the token, refreshes it when it has expired, opens the sign-in when there's none or Google
+refused the refresh, and builds its own client.
 
 The API clears any field an update leaves out, so a title change alone would wipe the video's tags
 and description. Every edit reads the video or the channel first and sends back all of its

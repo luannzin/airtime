@@ -1,10 +1,10 @@
 """airtime: an MCP server that runs your own YouTube channel through the YouTube Data API v3.
 
-Run `uv run server.py auth` once to sign in; afterwards the MCP host starts `uv run server.py`.
+The first tool call opens Google's sign-in in the browser; the token is kept for the next ones.
 OAuth files live in ~/.airtime, outside any repository.
 """
 
-import sys
+import threading
 from pathlib import Path
 from typing import Literal
 
@@ -22,7 +22,6 @@ HOME = Path.home() / ".airtime"
 CLIENT_SECRET = HOME / "client_secret.json"
 TOKEN = HOME / "token.json"
 SCOPES = ["https://www.googleapis.com/auth/youtube"]
-AUTH_HINT = f'To sign in, run in a terminal: uv run --directory "{Path(__file__).parent}" server.py auth'
 
 # Writable fields per the API reference. videos.update and channels.update clear any
 # writable field left out of a part, so updates send the current values plus the changes.
@@ -33,18 +32,30 @@ BRANDING_WRITABLE = ("description", "keywords", "country", "defaultLanguage", "u
                      "trackingAnalyticsAccountId")
 
 mcp = MCPServer("airtime")
+SIGN_IN = threading.Lock()
+
+
+def _sign_in() -> Credentials:
+    """Open Google's sign-in in the browser and wait for the user to allow access."""
+    if not CLIENT_SECRET.exists():
+        raise ToolError(f"No OAuth client yet: put the JSON from Google Cloud at {CLIENT_SECRET} (README, Set it up).")
+    # No prompt message: stdout is the MCP channel.
+    return InstalledAppFlow.from_client_secrets_file(str(CLIENT_SECRET), SCOPES).run_local_server(
+        port=0, authorization_prompt_message=None)
 
 
 def _youtube():
-    if not TOKEN.exists():
-        raise ToolError(f"Not signed in. {AUTH_HINT}")
-    creds = Credentials.from_authorized_user_file(str(TOKEN), SCOPES)
-    if not creds.valid:
-        try:
-            creds.refresh(Request())
-        except RefreshError as e:
-            raise ToolError(f"Google sign-in expired or was revoked ({e}). {AUTH_HINT}") from e
-        TOKEN.write_text(creds.to_json())
+    with SIGN_IN:  # parallel first calls share one sign-in instead of opening two
+        creds = Credentials.from_authorized_user_file(str(TOKEN), SCOPES) if TOKEN.exists() else None
+        if not creds:
+            creds = _sign_in()
+            TOKEN.write_text(creds.to_json())
+        elif not creds.valid:
+            try:
+                creds.refresh(Request())
+            except RefreshError:
+                creds = _sign_in()  # expired or revoked
+            TOKEN.write_text(creds.to_json())
     # A fresh client per call: httplib2 is not thread-safe and sync tools run on worker threads.
     return build("youtube", "v3", credentials=creds, cache_discovery=False)
 
@@ -233,16 +244,5 @@ def set_banner(image_path: str) -> dict:
     return _exec(_youtube().channelBanners().insert(media_body=_media(image_path)))
 
 
-def auth() -> None:
-    if not CLIENT_SECRET.exists():
-        sys.exit(f"Put the OAuth client JSON from Google Cloud at {CLIENT_SECRET} first.")
-    creds = InstalledAppFlow.from_client_secrets_file(str(CLIENT_SECRET), SCOPES).run_local_server(port=0)
-    TOKEN.write_text(creds.to_json())
-    print(f"Signed in. Token saved to {TOKEN}")
-
-
 if __name__ == "__main__":
-    if sys.argv[1:] == ["auth"]:
-        auth()
-    else:
-        mcp.run()
+    mcp.run()
